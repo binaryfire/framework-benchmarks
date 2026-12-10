@@ -485,7 +485,10 @@ services:
     cpus: 1
     mem_limit: 4g
     environment:
-      SERVER_WORKERS: '2'
+      # One worker for the one CPU core the benchmark allows. Coroutines let a single worker use
+      # the whole core. A second worker would only take turns on it, and the connections would
+      # split unevenly between the two.
+      SERVER_WORKERS: '1'
       SERVER_PORT: '8080'
       SERVER_HTTP_COMPRESSION: 'true'
       SERVER_MAX_REQUESTS: '0'
