@@ -12,11 +12,12 @@ return [
     | framework when an event needs to be broadcast. You may set this to
     | any of the connections defined in the "connections" array below.
     |
-    | Supported: "reverb", "pusher", "ably", "redis", "log", "null"
+    | Supported: "reverb", "pusher", "ably", "mercure", "redis", "log", "null"
     |
     */
 
-    'default' => env('BROADCAST_CONNECTION', 'null'),
+    // BROADCAST_CONNECTION=null reads as PHP null, so it falls back like an unset value.
+    'default' => env('BROADCAST_CONNECTION') ?? 'null',
 
     /*
     |--------------------------------------------------------------------------
@@ -37,13 +38,16 @@ return [
             'app_id' => env('REVERB_APP_ID'),
             'options' => [
                 'host' => env('REVERB_HOST'),
-                'port' => env('REVERB_PORT', 443),
+                'port' => (int) env('REVERB_PORT', 443),
                 'scheme' => env('REVERB_SCHEME', 'https'),
                 'useTLS' => env('REVERB_SCHEME', 'https') === 'https',
+                'path' => env('REVERB_SERVER_PATH', ''),
             ],
             'client_options' => [
                 // Guzzle client options: https://docs.guzzlephp.org/en/stable/request-options.html
             ],
+            // 'log' => true,
+            'jsonp' => false,
         ],
 
         'pusher' => [
@@ -54,7 +58,7 @@ return [
             'options' => [
                 'cluster' => env('PUSHER_APP_CLUSTER'),
                 'host' => env('PUSHER_HOST') ?: 'api-' . env('PUSHER_APP_CLUSTER', 'mt1') . '.pusher.com',
-                'port' => env('PUSHER_PORT', 443),
+                'port' => (int) env('PUSHER_PORT', 443),
                 'scheme' => env('PUSHER_SCHEME', 'https'),
                 'encrypted' => true,
                 'useTLS' => env('PUSHER_SCHEME', 'https') === 'https',
@@ -62,23 +66,28 @@ return [
             'client_options' => [
                 // Guzzle client options: https://docs.guzzlephp.org/en/stable/request-options.html
             ],
-            'pool' => [
-                'min_objects' => 1,
-                'max_objects' => 10,
-                'wait_timeout' => 3.0,
-                'max_lifetime' => 60.0,
-            ],
+            // 'log' => true,
+            'jsonp' => false,
         ],
 
         'ably' => [
             'driver' => 'ably',
             'key' => env('ABLY_KEY'),
-            'pool' => [
-                'min_objects' => 1,
-                'max_objects' => 10,
-                'wait_timeout' => 3.0,
-                'max_lifetime' => 60.0,
+        ],
+
+        'mercure' => [
+            'driver' => 'mercure',
+            'url' => env('MERCURE_URL'),
+            'public_url' => env('MERCURE_PUBLIC_URL'),
+            'secret' => env('MERCURE_JWT_SECRET'),
+            'encryption_key' => env('MERCURE_ENCRYPTION_KEY'),
+            'claims' => [
+                'iss' => env('MERCURE_JWT_ISSUER'),
+                'client_id' => env('APP_NAME'),
             ],
+            'cookie_name' => env('MERCURE_COOKIE_NAME'),
+            'subscribe_expiration' => (float) env('MERCURE_SUBSCRIBE_EXPIRATION', 5),
+            'async' => (bool) env('MERCURE_ASYNC', false),
         ],
 
         'redis' => [

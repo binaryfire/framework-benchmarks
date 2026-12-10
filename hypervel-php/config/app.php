@@ -2,8 +2,6 @@
 
 declare(strict_types=1);
 
-use Hypervel\Support\Facades\Facade;
-use Hypervel\Support\ServiceProvider;
 use Psr\Log\LogLevel;
 
 return [
@@ -12,13 +10,30 @@ return [
     | Application Name
     |--------------------------------------------------------------------------
     |
-    | This value is the name of your application. This value is used when the
+    | This value is the name of your application, which will be used when the
     | framework needs to place the application's name in a notification or
-    | any other location as required by the application or its packages.
+    | other UI elements where an application name needs to be displayed.
     |
     */
 
     'name' => env('APP_NAME', 'Hypervel'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Application ID
+    |--------------------------------------------------------------------------
+    |
+    | This value is the stable machine-readable identifier for your application.
+    | Framework config defaults will use it to isolate infrastructure names such
+    | as cache prefixes, Redis prefixes, and session cookie names.
+    |
+    | Warning: Do not edit this value directly in the config file. Set it with
+    | APP_ID because related config defaults call app_id() while configuration
+    | is loading; changing only this value can desynchronize infrastructure names.
+    |
+    */
+
+    'id' => app_id(),
 
     /*
     |--------------------------------------------------------------------------
@@ -27,7 +42,7 @@ return [
     |
     | This value determines the "environment" your application is currently
     | running in. This may determine how you prefer to configure various
-    | services the application utilizes. Set "APP_ENV" in your ".env" file.
+    | services the application utilizes. Set this in your ".env" file.
     |
     */
 
@@ -41,7 +56,6 @@ return [
     | When your application is in debug mode, detailed error messages with
     | stack traces will be shown on every error that occurs within your
     | application. If disabled, a simple generic error page is shown.
-    | Set "APP_DEBUG" in your ".env" file.
     |
     */
 
@@ -49,34 +63,67 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Cacheable Flag for Annotations Scanning
+    | Source Editor
     |--------------------------------------------------------------------------
     |
-    | Enabling this option will cache the annotations scanning result. It
-    | can boost the performance of the framework initialization.
-    | Please disable it in the development environment.
+    | This setting controls clickable source links on development exception
+    | pages. Set it to an editor name or an array of editor options. Omit this
+    | option or set it to null to disable source links.
     |
     */
-    'scan_cacheable' => env('SCAN_CACHEABLE', false),
+
+    // 'editor' => 'vscode',
 
     /*
     |--------------------------------------------------------------------------
-    | Log Levels for StdoutLogger
+    | Stdout Log Configuration
     |--------------------------------------------------------------------------
     |
-    | This value only determines the log levels that are written to the stdout logger.
-    | It does not affect the log levels that are written to the other loggers.
+    | These options configure the stdout logger, which is the low-level logger
+    | used by Swoole server infrastructure such as connection pools and server
+    | lifecycle callbacks. It is separate from the application log stack and
+    | writes directly to stdout.
     |
     */
-    'stdout_log_level' => [
-        LogLevel::ALERT,
-        LogLevel::CRITICAL,
-        // LogLevel::DEBUG,
-        LogLevel::EMERGENCY,
-        LogLevel::ERROR,
-        LogLevel::INFO,
-        LogLevel::NOTICE,
-        LogLevel::WARNING,
+
+    'stdout_log' => [
+        /*
+        |--------------------------------------------------------------------------
+        | Stdout Log Levels
+        |--------------------------------------------------------------------------
+        |
+        | This array determines which log levels are written to stdout. Only
+        | messages at these levels will be output. This does not affect the
+        | application log stack configured in config/logging.php.
+        |
+        */
+
+        'level' => [
+            LogLevel::ALERT,
+            LogLevel::CRITICAL,
+            // LogLevel::DEBUG,
+            LogLevel::EMERGENCY,
+            LogLevel::ERROR,
+            LogLevel::INFO,
+            LogLevel::NOTICE,
+            LogLevel::WARNING,
+        ],
+
+        /*
+        |--------------------------------------------------------------------------
+        | Stdout Log Format
+        |--------------------------------------------------------------------------
+        |
+        | The output format for stdout log messages. The "line" format produces
+        | human-readable colored output suitable for local development. The
+        | "json" format outputs structured JSON lines, which is ideal for
+        | log aggregators like Loki, Datadog, or CloudWatch.
+        |
+        | Supported: "line", "json"
+        |
+        */
+
+        'format' => env('STDOUT_LOG_FORMAT', 'line'),
     ],
 
     /*
@@ -84,13 +131,25 @@ return [
     | Application URL
     |--------------------------------------------------------------------------
     |
-    | This URL is used by the console to properly generate URLs when using
-    | the Artisan command line tool. You should set this to the root of
-    | your application so that it is used when running Artisan tasks.
+    | This URL is used whenever Hypervel needs to know the root of your
+    | application: generating URLs in console commands, queued jobs, and
+    | mail, and deriving trusted host patterns for incoming requests. You
+    | should set this to the root of your application.
+    |
+    | Set this to null only when the application has no canonical URL.
+    | Features that support a missing URL use their documented behavior,
+    | while features that require an absolute URL fail until a URL is
+    | configured.
     |
     */
 
     'url' => env('APP_URL', 'http://localhost'),
+
+    'force_https' => (bool) env('FORCE_HTTPS', false),
+
+    'frontend_url' => env('FRONTEND_URL', 'http://localhost:3000'),
+
+    'asset_url' => env('ASSET_URL'),
 
     /*
     |--------------------------------------------------------------------------
@@ -98,12 +157,16 @@ return [
     |--------------------------------------------------------------------------
     |
     | Here you may specify the default timezone for your application, which
-    | will be used by the PHP date and date-time functions. We have gone
-    | ahead and set this to a sensible default for you out of the box.
+    | will be used by the PHP date and date-time functions. The timezone
+    | is set to "UTC" by default as it is suitable for most use cases. You may
+    | specify a separate default timezone for scheduled tasks. When omitted,
+    | scheduled tasks use the application timezone.
     |
     */
 
-    'timezone' => env('APP_TIMEZONE', 'UTC'),
+    'timezone' => 'UTC',
+
+    // 'schedule_timezone' => 'America/Chicago',
 
     /*
     |--------------------------------------------------------------------------
@@ -111,21 +174,45 @@ return [
     |--------------------------------------------------------------------------
     |
     | The application locale determines the default locale that will be used
-    | by the translation service provider. You are free to set this value
-    | to any of the locales which will be supported by the application.
+    | by Hypervel's translation / localization methods. This option can be
+    | set to any locale for which you plan to have translation strings.
     |
     */
 
     'locale' => env('APP_LOCALE', 'en'),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Application Fallback Locale
+    |--------------------------------------------------------------------------
+    |
+    | The fallback locale determines the locale to use when the default one
+    | is not available. You may change the value to correspond to any of
+    | the languages which are currently supported by your application.
+    |
+    */
+
     'fallback_locale' => env('APP_FALLBACK_LOCALE', 'en'),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Faker Locale
+    |--------------------------------------------------------------------------
+    |
+    | This locale will be used by the Faker PHP library when generating fake
+    | data for your database seeds. For example, this will be used to get
+    | localized telephone numbers, street address information and more.
+    |
+    */
+
+    'faker_locale' => env('APP_FAKER_LOCALE', 'en_US'),
 
     /*
     |--------------------------------------------------------------------------
     | Encryption Key
     |--------------------------------------------------------------------------
     |
-    | This key is utilized by Laravel's encryption services and should be set
+    | This key is utilized by Hypervel's encryption services and should be set
     | to a random, 32 character string to ensure that all encrypted values
     | are secure. You should do this prior to deploying the application.
     |
@@ -137,35 +224,29 @@ return [
 
     'previous_keys' => [
         ...array_filter(
-            explode(',', env('APP_PREVIOUS_KEYS', ''))
+            explode(',', (string) env('APP_PREVIOUS_KEYS', ''))
         ),
     ],
 
-    'providers' => ServiceProvider::defaultProviders()->merge([
-        /*
-         * Package Service Providers...
-         */
-
-        /*
-         * Application Service Providers...
-         */
-        App\Providers\AppServiceProvider::class,
-        // App\Providers\BroadcastServiceProvider::class,
-        App\Providers\EventServiceProvider::class,
-        App\Providers\RouteServiceProvider::class,
-    ])->toArray(),
-
     /*
     |--------------------------------------------------------------------------
-    | Class Aliases
+    | Maintenance Mode Driver
     |--------------------------------------------------------------------------
     |
-    | This array of class aliases will be registered when this application
-    | is started.
+    | These configuration options determine the driver used to determine and
+    | manage Hypervel's "maintenance mode" status. The "cache" driver will
+    | allow maintenance mode to be controlled across multiple machines. The
+    | refresh interval controls how often workers re-check the driver. The
+    | "array" driver is intended for tests and isolated application processes;
+    | it cannot coordinate maintenance state across Swoole workers.
+    |
+    | Supported drivers: "file", "cache", "array"
     |
     */
 
-    'aliases' => Facade::defaultAliases()->merge([
-        // 'Example' => App\Facades\Example::class,
-    ])->toArray(),
+    'maintenance' => [
+        'driver' => env('APP_MAINTENANCE_DRIVER', 'file'),
+        'store' => env('APP_MAINTENANCE_STORE', 'database'),
+        'refresh_interval' => (int) env('APP_MAINTENANCE_REFRESH_INTERVAL', 5),
+    ],
 ];
