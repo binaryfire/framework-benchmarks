@@ -1,0 +1,133 @@
+name: Tracing JIT crash check
+
+# Temporary. The 0.3 Hypervel entry lost a worker to a segmentation fault in this benchmark's CI when PHP ran
+# with the tracing JIT (commit 34aa54b), on one runner CPU model only. This runs that entry and the 0.4 entry
+# in tracing mode several times each, so some jobs land on that CPU, and keeps a core dump of any crash.
+
+on:
+  push:
+    branches: [tracing-crash-check]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ${{ matrix.variant }} (${{ matrix.repeat }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [entry-0.3, entry-0.3-no-cpu-code, entry-0.4, entry-0.4-two-workers]
+        repeat: [1, 2, 3, 4, 5]
+        include:
+          - variant: entry-0.3
+            ref: 34aa54b7ad74ca1d3b9fdb76e0cb0f67bf75c7a4
+          - variant: entry-0.3-no-cpu-code
+            ref: 34aa54b7ad74ca1d3b9fdb76e0cb0f67bf75c7a4
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.ref || github.sha }}
+          persist-credentials: false
+      - name: Apply the variant
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          case "$VARIANT" in
+            entry-0.3)
+              ;;
+            entry-0.3-no-cpu-code)
+              # 0254 is the tracing JIT without CPU-specific code such as AVX.
+              sed -i 's/opcache.jit=tracing/opcache.jit=0254/' hypervel-php/Dockerfile.benchmark
+              ;;
+            entry-0.4)
+              sed -i 's/opcache.jit=disable/opcache.jit=tracing -d opcache.jit_buffer_size=64M/' hypervel-php/Dockerfile.benchmark
+              ;;
+            entry-0.4-two-workers)
+              sed -i 's/opcache.jit=disable/opcache.jit=tracing -d opcache.jit_buffer_size=64M/' hypervel-php/Dockerfile.benchmark
+              sed -i "s/SERVER_WORKERS: '1'/SERVER_WORKERS: '2'/" compose.yaml
+              grep -n "SERVER_WORKERS: '2'" compose.yaml
+              ;;
+          esac
+          grep -n -E 'opcache\.jit=(tracing|0254)' hypervel-php/Dockerfile.benchmark
+      - name: Keep core dumps
+        run: |
+          sudo sysctl -w kernel.core_pattern=/cores/core.%p.%t
+          mkdir -p cores
+          chmod 777 cores
+          sed -i '/^  hypervel:$/a\    ulimits: {core: -1}\n    volumes: ["./cores:/cores"]' compose.ci.yaml
+          grep -n -A 2 '^  hypervel:$' compose.ci.yaml
+      - name: Run the benchmark's own runner once
+        id: run
+        run: |
+          set +e
+          python3 k6/run-ci.py --variants hypervel --repeats 1 --duration 30
+          echo "exit=$?" >> "$GITHUB_OUTPUT"
+      - name: Record the result
+        id: record
+        if: always()
+        env:
+          VARIANT: ${{ matrix.variant }}
+          REPEAT: ${{ matrix.repeat }}
+          RUNNER_EXIT: ${{ steps.run.outputs.exit }}
+        run: |
+          mkdir -p results/ci crash
+          cpu=$(lscpu | sed -n 's/^Model name: *//p')
+          cores=$(sudo find cores -type f -name 'core.*' | wc -l)
+          exits=$(cat results/ci/*/containers.log 2> /dev/null | grep -c 'abnormal exit' || true)
+          printf 'variant=%s repeat=%s cpu=%s kernel=%s runner_exit=%s core_files=%s abnormal_exits=%s\n' \
+            "$VARIANT" "$REPEAT" "$cpu" "$(uname -r)" "$RUNNER_EXIT" "$cores" "$exits" | tee results/ci/result.txt
+          cat results/ci/result.txt >> "$GITHUB_STEP_SUMMARY"
+          echo "cores=$cores" >> "$GITHUB_OUTPUT"
+
+          if [ "$cores" -eq 0 ]; then
+            exit 0
+          fi
+
+          cat > "$RUNNER_TEMP/analyze-core.sh" <<'EOF'
+          #!/bin/sh
+          # Runs inside the application image: prints where each crashed process stopped.
+          apt-get update -qq > /dev/null 2>&1
+          apt-get install -y -qq gdb > /dev/null 2>&1
+          php -v | head -1
+          php --ri swoole | grep -E '^Version|^Built'
+          for core in /cores/core.*; do
+              echo "===== $core ($(stat -c %s "$core") bytes)"
+              gdb -batch -nx \
+                  -ex 'echo \n--- signal\n' -ex 'p $_siginfo.si_signo' -ex 'p $_siginfo.si_code' -ex 'p/x $_siginfo._sifields._sigfault.si_addr' \
+                  -ex 'echo \n--- registers\n' -ex 'info registers' \
+                  -ex 'echo \n--- instructions at the fault\n' -ex 'x/12i $pc' \
+                  -ex 'echo \n--- bytes around the fault\n' -ex 'x/64xb $pc-32' \
+                  -ex 'echo \n--- stack\n' -ex 'bt 60' \
+                  -ex 'echo \n--- stack words\n' -ex 'x/48gx $sp' \
+                  -ex 'echo \n--- all threads\n' -ex 'thread apply all bt 30' \
+                  -ex 'echo \n--- libraries\n' -ex 'info sharedlibrary' \
+                  -ex 'echo \n--- mappings\n' -ex 'info proc mappings' \
+                  "$(command -v php)" "$core" 2>&1
+          done
+          EOF
+          docker run --rm -v "$PWD/cores:/cores" -v "$RUNNER_TEMP/analyze-core.sh:/analyze-core.sh:ro" \
+            --entrypoint sh chirper-benchmark-hypervel /analyze-core.sh > results/ci/core-analysis.txt 2>&1 || true
+
+          # The core files and the image they came from, for a closer look than the text above allows.
+          sudo sh -c 'zstd -q -T0 -3 cores/core.*'
+          sudo sh -c 'mv cores/*.zst crash/'
+          sudo chown -R "$(id -u):$(id -g)" crash
+          docker save chirper-benchmark-hypervel | zstd -q -T0 -3 > crash/image.tar.zst
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tracing-check-${{ matrix.variant }}-${{ matrix.repeat }}
+          path: results/ci/
+          retention-days: 14
+      - name: Upload the crash data
+        if: always() && steps.record.outputs.cores != '' && steps.record.outputs.cores != '0'
+        uses: actions/upload-artifact@v7
+        with:
+          name: tracing-crash-${{ matrix.variant }}-${{ matrix.repeat }}
+          path: crash/
+          compression-level: 0
+          retention-days: 14
