@@ -19,13 +19,28 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [entry-0.3, entry-0.3-no-cpu-code, entry-0.4, entry-0.4-two-workers]
-        repeat: [1, 2, 3, 4, 5]
+        variant: [entry-0.3, entry-0.4, entry-0.4-two-workers]
+        repeat: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
         include:
           - variant: entry-0.3
             ref: 34aa54b7ad74ca1d3b9fdb76e0cb0f67bf75c7a4
-          - variant: entry-0.3-no-cpu-code
-            ref: 34aa54b7ad74ca1d3b9fdb76e0cb0f67bf75c7a4
+        # The 0.3 entry is the control: five jobs are enough to show the runners still crash it.
+        exclude:
+          - {variant: entry-0.3, repeat: 6}
+          - {variant: entry-0.3, repeat: 7}
+          - {variant: entry-0.3, repeat: 8}
+          - {variant: entry-0.3, repeat: 9}
+          - {variant: entry-0.3, repeat: 10}
+          - {variant: entry-0.3, repeat: 11}
+          - {variant: entry-0.3, repeat: 12}
+          - {variant: entry-0.3, repeat: 13}
+          - {variant: entry-0.3, repeat: 14}
+          - {variant: entry-0.3, repeat: 15}
+          - {variant: entry-0.3, repeat: 16}
+          - {variant: entry-0.3, repeat: 17}
+          - {variant: entry-0.3, repeat: 18}
+          - {variant: entry-0.3, repeat: 19}
+          - {variant: entry-0.3, repeat: 20}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -59,11 +74,12 @@ jobs:
           chmod 777 cores
           sed -i '/^  hypervel:$/a\    ulimits: {core: -1}\n    volumes: ["./cores:/cores"]' compose.ci.yaml
           grep -n -A 2 '^  hypervel:$' compose.ci.yaml
-      - name: Run the benchmark's own runner once
+      - name: Run the benchmark's own runner, five trials
         id: run
         run: |
           set +e
-          python3 k6/run-ci.py --variants hypervel --repeats 1 --duration 30
+          # Each trial starts the server again, and the 0.3 entry crashed within seconds of a start.
+          python3 k6/run-ci.py --variants hypervel --repeats 5 --duration 30
           echo "exit=$?" >> "$GITHUB_OUTPUT"
       - name: Record the result
         id: record
@@ -77,8 +93,9 @@ jobs:
           cpu=$(lscpu | sed -n 's/^Model name: *//p')
           cores=$(sudo find cores -type f -name 'core.*' | wc -l)
           exits=$(cat results/ci/*/containers.log 2> /dev/null | grep -c 'abnormal exit' || true)
-          printf 'variant=%s repeat=%s cpu=%s kernel=%s runner_exit=%s core_files=%s abnormal_exits=%s\n' \
-            "$VARIANT" "$REPEAT" "$cpu" "$(uname -r)" "$RUNNER_EXIT" "$cores" "$exits" | tee results/ci/result.txt
+          failed=$(find results/ci -name error.json | wc -l)
+          printf 'variant=%s repeat=%s cpu=%s kernel=%s runner_exit=%s failed_trials=%s core_files=%s abnormal_exits=%s\n' \
+            "$VARIANT" "$REPEAT" "$cpu" "$(uname -r)" "$RUNNER_EXIT" "$failed" "$cores" "$exits" | tee results/ci/result.txt
           cat results/ci/result.txt >> "$GITHUB_STEP_SUMMARY"
           echo "cores=$cores" >> "$GITHUB_OUTPUT"
 
